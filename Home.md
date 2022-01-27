@@ -1,1 +1,1 @@
-Welcome to the wiki wiki!
+Write about studies.
