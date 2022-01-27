@@ -60,6 +60,52 @@ Even though we set user-timeout to 5s, we still saw the six SYN retries on the w
 
 ### SYN-RECV
 SYN-RECV sockets are usually hidden from the application. They live as mini-sockets on the SYN queue. We wrote about [the SYN and Accept queues in the past.](https://blog.cloudflare.com/syn-packet-handling-in-the-wild/)
+Sometimes, when SYN cookies are enabled, the sockets may skip the SYN-RECV state altogether.
+
+In SYN-RECV state, the socket will retry sending SYN-ACK 5 times as controlled by:
+```bash
+$ sysctl net.ipv4.tcp_synack_retries
+net.ipv4.tcp_synack_retries = 5
+```
+Here is how it looks on the wire:
+```bash
+$ sudo ./test-syn-recv.py
+00:00.000 IP host.2 > host.1: Flags [S]
+# all subsequent packets dropped
+00:00.000 IP host.1 > host.2: Flags [S.] # initial SYN+ACK
+
+State    Recv-Q Send-Q Local:Port Peer:Port
+SYN-RECV 0      0      host:1     host:2    timer:(on,996ms,0)
+
+00:01.033 IP host.1 > host.2: Flags [S.] # first retry
+00:03.045 IP host.1 > host.2: Flags [S.] # second retry
+00:07.301 IP host.1 > host.2: Flags [S.] # third retry
+00:15.493 IP host.1 > host.2: Flags [S.] # fourth retry
+00:31.621 IP host.1 > host.2: Flags [S.] # fifth retry
+01:04:610 SYN-RECV disappears
+```
+With default settings, the SYN+ACK is re-transmitted at 1s, 3s, 7s, 15s, 31s marks, and the SYN+RECV socket disappears at the 64s mark.
+Neither SO_KEEPALIVE nor TCP_USER_TIMEOUT affect the lifetime of SYN-RECV sockets.
+
+### Final handshake ACK
+After receiving the second packet in the TCP handshake - the SYN+ACK -the client socket moves to an ESTABLISHED state. The server socket remains in SYN-RECV until it receives the final ACK packet.
+Losing this ACK doesn't change anything - the server socket will just take a bit longer to move from SYN-RECV to ESTAB. Here is look:
+```bash
+00:00.000 IP host.2 > host.1: Flags [S]
+00:00.000 IP host.1 > host.2: Flags [S.]
+00:00.000 IP host.2 > host.1: Flags [.] # initial ACK, dropped
+
+State    Recv-Q Send-Q Local:Port  Peer:Port
+SYN-RECV 0      0      host:1      host:2 timer:(on,1sec,0)
+ESTAB    0      0      host:2      host:1
+
+00:01.014 IP host.1 > host.2: Flags [S.]
+00:01.014 IP host.2 > host.1: Flags [.]  # retried ACK, dropped
+
+State    Recv-Q Send-Q Local:Port Peer:Port
+SYN-RECV 0      0      host:1     host:2    timer:(on,1.012ms,1)
+ESTAB    0      0      host:2     host:1
+```
 
 
 
