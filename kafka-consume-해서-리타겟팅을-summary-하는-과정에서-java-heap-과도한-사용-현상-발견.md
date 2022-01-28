@@ -40,7 +40,6 @@ top, free, ps, JVM은 이러한 Linux Container 안에서 동작하게 최적화
 
 해결 방법
 1. xmx는 RAM + SWAP 영역이니 Container의 memory limit에 맟춰서 셋팅한다. 위 경우 xmx=50M 으로 하면 동작한다.
-
 2.Java 8u191+ and 10+ 부터 JVM cgroups를 지원해서 Linux Container에 최적화 옵션이 들어감. 아래 옵션 추가
  -XX:+UseContainerSupport -XX:MinRAMPercentage=50.0 -XX:MaxRAMPercentage=80.0
 
