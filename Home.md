@@ -1,1 +1,4 @@
 Write about studies.
+
+* [When TCP sockets refuse to die](https://github.com/nomadit/wiki/wiki/When-TCP-sockets-refuse-to-die)
+* [Java inside docker: What you must know to not FAIL]
