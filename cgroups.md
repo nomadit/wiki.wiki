@@ -11,7 +11,7 @@ For example, when creating subgroups (cgroups within cgroups),
 several cgroup controllers propagate parameters to their immediate subgroups, 
 while other controllers do not.
 ```
-[v1 vs v2](https://miro.medium.com/max/1114/1*P7ZLLF_F4TMgGfaJ2XIfuQ.png)
+![v1 vs v2](https://miro.medium.com/max/1114/1*P7ZLLF_F4TMgGfaJ2XIfuQ.png)
 Cgroups v2 declared non-experimental since kernel 4.5 (March 2016!)
 
 Systemd uses cgroups for service management, not resource management, many years now — each systemd service is mapped to a separate control group, grouped into three “slices”: system.slice — default place for all system services, the user.slice for all user sessions, and the machine.slice for virtual machines and Linux containers. Each system service resides within it’s own slice inside the system one. Like, `/system.slice/httpd.service`, for example, for Apache.
@@ -19,6 +19,18 @@ Systemd uses cgroups for service management, not resource management, many years
 In cgroups v1, you could assign threads of the same process to different cgroups
 but this is not possible in cgroups v2.
 
+Not all 12 controllers avail in v2: /sys/fs/cgroup2/cgroup.controllers shows the supported controllers.
+
+The main difference (imho)
+* In inroups v2, you can only create subgroups in a single hierarchy.
+* In cgroups v2 you can attach processes only to leaves of the hierarchy. You cannot attach a process to an internal subgroup if it has any controller enabled. The reason behind this rule is that processes in a given subgroup competing for resources with threads attached to its parent group create significant implementation difficulties.
+* In cgroups v1, a process can belong to many subgroups, if those subgroups are in different hierarchies with different controllers attached. But, because belonging to more than one subgroup made it difficult to disambiguate subgroup membership, in cgroups v2, a process can belong only to a single subgroup.
+
+![](https://miro.medium.com/max/1118/0*d1V_xj8qe-X1uq0-.jpg)
+
+https://medium.com/some-tldrs/tldr-understanding-the-new-control-groups-api-by-rami-rosen-980df476f633#:~:text=The%20main%20difference%20(imho),to%20leaves%20of%20the%20hierarchy.&text=In%20cgroups%20v1%2C%20a%20process,hierarchies%20with%20different%20controllers%20attached.
+
+https://www.kernel.org/doc/html/latest/admin-guide/cgroup-v2.html#multiple-hierarchies
 
 account 어원 : 가까이서 수를 세다. 돈을 세어본 뒤 책임지고 맡아두는 것에서 출발해서 책임지고 맡아두는 것에서 출발해 은행계좌, 회계장부로 뜻이 확장됨
 누군가가 큰 돈을 맡기고 그 것에 대해서 주변의 누군가가 그 돈이 대체 어디서 났는지 궁금할 수 있다. 그래서 맡아둔 돈에 대해 설명하는 것에서 출발하여 이야기하다, 설명하다라는 뜻을 가지고 있다.
