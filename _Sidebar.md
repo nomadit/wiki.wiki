@@ -3,3 +3,4 @@ Pages
 * [Java inside docker: What you must know to not FAIL](https://github.com/nomadit/wiki/wiki/Java-inside-docker:-What-you-must-know-to-not-FAIL)
 * [cgroups](https://github.com/nomadit/wiki/wiki/cgroups)
 * [Memory inside Linux containers](https://github.com/nomadit/wiki/wiki/Memory-inside-Linux-containers)
+* [](https://github.com/nomadit/wiki/wiki/kafka-consume-%ED%95%B4%EC%84%9C-%EB%A6%AC%ED%83%80%EA%B2%9F%ED%8C%85%EC%9D%84-summary-%ED%95%98%EB%8A%94-%EA%B3%BC%EC%A0%95%EC%97%90%EC%84%9C-java-heap-%EA%B3%BC%EB%8F%84%ED%95%9C-%EC%82%AC%EC%9A%A9-%ED%98%84%EC%83%81-%EB%B0%9C%EA%B2%AC)
