@@ -12,6 +12,7 @@ several cgroup controllers propagate parameters to their immediate subgroups,
 while other controllers do not.
 ```
 ![v1 vs v2](https://miro.medium.com/max/1114/1*P7ZLLF_F4TMgGfaJ2XIfuQ.png)
+
 Cgroups v2 declared non-experimental since kernel 4.5 (March 2016!)
 
 Systemd uses cgroups for service management, not resource management, many years now — each systemd service is mapped to a separate control group, grouped into three “slices”: system.slice — default place for all system services, the user.slice for all user sessions, and the machine.slice for virtual machines and Linux containers. Each system service resides within it’s own slice inside the system one. Like, `/system.slice/httpd.service`, for example, for Apache.
