@@ -91,7 +91,7 @@ In the last phase, Helm sends the YAML data to the Kubernetes API server. This i
 
 The API server will run a series of checks on the submitted YAML. If Kubernetes accepts the YAML data, Helm will consider the deployment a success. But if Kubernetes rejects the YAML, Helm will exit with an error.
 
-###The --dry-run Flag
+### The --dry-run Flag
 
 When you supply this flag, it will cause Helm to step through the first four phases (load the chart, determine the values, render the templates, format to YAML). But when the fourth phase is finished, Helm will dump a trove of information to standard output, including all of the rendered templates. Then it will exit without sending the objects to Kubernetes and without creating any release records.
 
