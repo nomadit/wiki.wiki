@@ -70,3 +70,37 @@ Like install, list, and upgrade, you can supply a --namespace flag to specify th
 ```
 $ helm uninstall mysite --namespace first
 ```
+In Helm 2, history was retained by default. In Helm 3, the default was changed to deleting history. Different organizations prefer different policies, but core maintainers found that when most people uninstalled, they expected all traces of the installation to be destroyed.
+
+1. Load the entire chart, including its dependencies.
+2. Parse the values.
+3. Execute the templates, generating YAML.
+4. Parse the YAML into Kubernetes objects to verify the data.
+5. Send it to Kubernetes.
+
+```
+$ helm install mysite bitnami/drupal --set drupalUsername=admin
+```
+it will transform --set drupalUsername=admin into a value that can be injected into the templates. This value will be combined with the default values in the chart’s values.yaml file. Helm does some basic checks against the data. If it has trouble parsing the user input, or if the default values are corrupt, it will exit with an error. Otherwise, it will build a single big values object that the template engine can use for substitutions.
+
+It is important to note that, when executed, some Helm templates require information about Kubernetes. So during template rendering, Helm may contact the Kubernetes API server. This is an important topic that we will discuss in a moment.
+
+The output of the preceding step is then parsed from YAML into Kubernetes objects. Helm will perform some schema-level validation at this point, making sure that the objects are well-formed. Then they will be serialized into the final YAML format for Kubernetes.
+
+In the last phase, Helm sends the YAML data to the Kubernetes API server. This is the server that kubectl and other Kubernetes tools interact with.
+
+The API server will run a series of checks on the submitted YAML. If Kubernetes accepts the YAML data, Helm will consider the deployment a success. But if Kubernetes rejects the YAML, Helm will exit with an error.
+
+###The --dry-run Flag
+
+When you supply this flag, it will cause Helm to step through the first four phases (load the chart, determine the values, render the templates, format to YAML). But when the fourth phase is finished, Helm will dump a trove of information to standard output, including all of the rendered templates. Then it will exit without sending the objects to Kubernetes and without creating any release records.
+
+This dry-run feature provides Helm users a way to debug the output of a chart before it is sent on to Kubernetes. With all of the templates rendered, you can inspect exactly what would have been submitted to your cluster. And with the release data, you can verify that the release would have been created as you expected.
+
+1. --dry-run mixes non-YAML information with the rendered templates. This means the data has to be cleaned up before being sent to tools like kubectl.
+2. A --dry-run on upgrade can produce different YAML output than a --dry-run on install, and this can be confusing.
+3. It contacts the Kubernetes API server for validation, which means Helm has to have Kubernetes credentials even if it is just used to --dry-run a release.
+4. It also inserts information into the template engine that is cluster-specific. Because of this, the output of some rendering processes may be cluster-specific.
+
+To remedy these problems, the Helm maintainers introduced a completely separate command: helm template.
+
