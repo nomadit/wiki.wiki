@@ -305,3 +305,79 @@ REVISION  UPDATED       STATUS      CHART             APP VER  DESCRIPTION
 4         Wed Aug 12... deployed    wordpress-9.3.11  5.4.2    Rollback to 2
 
 
+In the previous chapter, we saw that the helm uninstall command has a flag called --keep-history. Normally, a deletion event will destroy all release records associated with that installation. But when --keep-history is specified, you can see the history of an installation even after it has been deleted:
+
+Note that the last release is now marked as uninstalled. When history is preserved, you can roll back a deleted installation:
+
+One of the subtle dangers of the way Kubernetes works has to do with naming. Kubernetes assumes that names will have certain uniqueness properties. For example, a Deployment object must have a name unique within its namespace. That is, in the namespace mynamespace I cannot have two Deployments named myapp. But I can have a Deployment and a Pod each named myapp.
+
+This has made certain tasks a little more complicated. For example, a CI system that automatically deploys things must be able to ensure that the name it gives these things is unique within the namespace. One approach to dealing with this issue is for Helm to provide a tool for generating a unique name. (Another approach is to always overwrite a name if it already exits. See the next section for that approach.)
+
+Helm provides the --generate-name flag for helm install:
+
+$ helm install bitnami/wordpress --generate-name
+NAME: wordpress-1597689085
+LAST DEPLOYED: Mon Aug 17 11:31:27 2020
+NAMESPACE: default
+STATUS: deployed
+REVISION: 1
+With the --generate-name flag, we no longer need to provide a name as the first argument to helm install. Helm generates a name based on a combination of the chart name and a timestamp. In the preceding output, we can see the name that was generated for us: wordpress-1597689085.
+
+In Helm 2, “friendly names” were generated using adjectives and animal names. That was removed in Helm 3 due to complaints that release names were unprofessional. There is currently no way to re-enable this feature.
+
+However, there is an additional flag that allows you to specify a naming template. The --name-template flag allows you do to something like this:
+
+$ helm install bitnami/wordpress --generate-name \
+  --name-template "foo-{{ randAlpha 9 | lower }}"
+NAME: foo-yejpiyjmp
+LAST DEPLOYED: Mon Aug 17 11:46:04 2020
+NAMESPACE: default
+In this example, we used the name template foo-{{ randAlpha 9 | lower }}. This uses the Helm template engine to generate a name for you. We’ll cover the Helm template engine in the next few chapters. But here’s what the name template does: The {{ and }} demarcate the beginning and end of a template. Inside of that template, we are calling the randAlpha function, asking for a 9-character random string from the a-z, A-Z range of characters. Then we are “piping” the results through a second function (lower) that lowercases everything.
+
+Looking at the output of the earlier example, the result of {{ randAlpha 9 | lower }} was yejpiyjmp. So the result of the entire name template was foo-yejpiyjmp.
+
+$ helm install drupal bitnami/drupal --namespace mynamespace
+Error: create: failed to create: namespaces "mynamespace" not found
+
+It fails because mynamespace has not already been created and Helm won’t automatically create a namespace. It won’t create one because namespaces are global, and the safe assumption is that when a namespace is created, it probably needs access controls (like RBACs) and other things assigned to it before it can be safely used in production. In short, it views silently creating a namespace as an opportunity for unintentionally creating a security hole.
+
+$ helm install drupal bitnami/drupal --namespace mynamespace --create-namespace
+NAME: drupal
+LAST DEPLOYED: Mon Aug 17 11:59:29 2020
+NAMESPACE: mynamespace
+STATUS: deployed
+
+By adding --create-namespace, we have indicated to Helm that we acknowledge that there may not be a namespace with that name already, and we just want one to be created. Be sure, of course, that if you use this flag on a production instance, you have other mechanisms for enforcing security on this new namespace.
+
+There is not an analogous --delete-namespace on helm uninstall. And the reason for this falls out of Helm’s defensiveness regarding global objects. Once a namespace is created, any number of objects may be put in the namespace, not all of them managed by Helm. And when a namespace is deleted, all of the objects inside of that namespace are also deleted. So Helm does not automatically delete namespaces that were created with --create-namespace. To delete a namespace, use kubectl delete namespace (after making sure, of course, that no important objects exist in that namespace).
+
+To facilitate this behavior, Helm maintainers added the --install flag to the helm upgrade command. The helm upgrade --install command will install a release if it does not exist already, or will upgrade a release if a release by that name is found. Underneath the hood, it works by querying Kubernetes for a release with the given name. If that release does not exist, it switches out of the upgrade logic and into the install logic.
+
+**This command does introduce some danger, though. Helm has no way of establishing whether the name of the installation you provide to helm upgrade --install belongs to the release you intend to upgrade or just happens to be the named the same thing as the thing you want to install. Careless use of this command could result in overwriting one installation with another. This is why it is not the default behavior for Helm.**
+
+The --wait flag modifies the behavior of the Helm client in a couple of ways. First, when Helm runs an installation, it remains active for a set window of time (modifiable with the --timeout flag) during which it watches Kubernetes. It polls the Kubernetes API server for information about all pod-running objects that were created by the chart. For example, DaemonSets, Deployments, and StatefulSets all create pods. So Helm with --wait will track such objects, waiting until the pods they create are marked as Running by Kubernetes.
+
+In a normal install or upgrade, Helm marks a release as successful as soon as the Kubernetes API server accepts the manifests. This is similar to package managers that consider a package successfully installed as soon as the package contents are written to the correct storage locations.
+
+But with --wait, the success criteria for an installation is modified. A chart is not considered successfully installed unless (1) the Kubernetes API server accepts the manifest and (2) all of the pods created by the chart reach the Running state before Helm’s timeout expires.
+
+Thus, installs with --wait can fail for a wide variety of reasons, including network latency, a slow scheduler, busy nodes, slow image pulls, and outright failure of a container to start.
+
+** Transient outages may result in Helm failures that are resolved by Kubernetes later. For example, a delayed image pull might result in a Helm release marked as failed, even though a few minutes later the image pull can complete and the application can be started.**
+
+when used in automated systems (like CI), it may cause spurious failures. One recommendation for using --wait in CI is to use a long --timeout (five or ten minutes) to ensure that Kubernetes has time to resolve any transient failures.
+
+A second strategy is to use the --atomic flag instead of the --wait flag. This flag causes the same behavior as --wait unless the release fails. Then, instead of marking the release as failed and exiting, it performs an automatic rollback to the last successful release. In automated systems, the --atomic flag is more resistent to outages, since it is less likely to have a failure as its end result. (Keep in mind, though, that there is no assurance that a rollback will be successful.)
+
+Just as --wait can mark a release as a failure for transitive reasons that may be resolved by Kubernetes itself, --atomic may trigger an unnecessary rollback for the same reasons. Thus, it is recommended to use longer --timeout durations for --atomic, especially when used with CI systems.
+
+Sometimes, though, Helm users want to make sure that the pods are restarted. That’s where the --force flag comes in. Instead of modifying the Deployment (or similar object), it will delete and re-create it. This forces Kubernetes to delete the old pods and create new ones. By design, using --force will cause downtime. While it is often only seconds of downtime, it is downtime nonetheless. It is recommended to only use --force when the situation clearly calls for it, not as a default option. For example, the core maintainers do not recommend using --force in CI pipelines that deploy to production.
+
+Consider the case where you install a chart that creates one Kubernetes Secret. A new version of the chart is created, and it creates a second Secret. But partway through the installation, Helm encounters an error and marks the release a failure. It is possible for the second Secret to be left hanging. This situation is more likely to arise if --wait or --atomic are used, since those may fail after Kubernetes has accepted the manifests and created the resources.
+
+The --cleanup-on-fail flag will attempt to fix this situation. On failure, it will request deletion on every object that was newly created during the upgrade. Using it may make it a little harder to debug (especially if the failure was a result of the newly created object), but it is useful if you do not want to risk having unused objects hanging around after a failure.
+
+spurious
+transitive
+nuances
+
