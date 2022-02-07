@@ -8,3 +8,4 @@ Write about studies.
 * [Learning Helm-"beyond-the-basic-with-helm"](https://github.com/nomadit/wiki/wiki/Learning-Helm-%E2%80%9Cbeyond-the-basic-with-helm%E2%80%9D)
 * [How-to-make-kube-proxy-is-distribute-the-load-evently?](https://github.com/nomadit/wiki/wiki/How-to-make-kube-proxy-is-distribute-the-load-evently%3F) - todo
 * [JVM-memory-in-Container](https://github.com/nomadit/wiki/wiki/JVM-memory-in-Container)
+* [Mac setting](https://github.com/nomadit/wiki/wiki/Mac-setting)
