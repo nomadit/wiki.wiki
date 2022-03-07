@@ -63,4 +63,117 @@ First, Airflow tells a worker to execute the task by scheduling it (1). Next, th
 #### Creating container images for tasks
 To be able to run this process within a container, we first need to convert the code we wrote for fetching ratings in chapter 8 into a script that can be easily run inside the container.
 ```
+...
+from pathlib import Path
+ 
+@click.command()
+@click.option(...)                                                    ❶
+...
+def main(start_date, end_date, output_path, 
+         host, user, password, batch_size):
+   """CLI script for fetching ratings from the movielens API."""
+ 
+   session = requests.Session()                                       ❷
+   session.auth = (user, password)
+ 
+   logging.info("Fetching ratings from %s (user: %s)", host, user)    ❸
+   ratings = list(
+       _get_ratings(                                                  ❹
+           session=session,
+           host=host,
+           start_date=start_date,
+           end_date=end_date,
+           batch_size=batch_size,
+       )
+   )
+   logging.info("Retrieved %d ratings!", len(ratings))
+   output_path = Path(output_path)
+   output_dir = output_path.parent                                    ❺
+   output_dir.mkdir(parents=True, exist_ok=True)
+   logging.info("Writing to %s", output_path)
+   with output_path.open("w") as file_:                               ❻
+       json.dump(ratings, file_)
+
 ```
+❶ Define the different CLI arguments for click. Omitted here for brevity; full implementation is available in the code samples.
+❷ Sets up the requests session for performing HTTP requests, with the correct authentication details
+❸ Logging is used to provide feedback to the user.
+❹ Uses our _get_ratings function (omitted for brevity) for fetching ratings using the provided session
+❺ Makes sure the output directory exists
+❻ Writes the output as JSON to the output directory
+
+```
+FROM python:3.8-slim
+RUN pip install click==7.1.1 requests==2.23.0                  ❶
+COPY scripts/fetch_ratings.py /usr/bin/local/fetch-ratings     ❷
+RUN chmod +x /usr/bin/local/fetch-ratings
+ENV PATH="/usr/local/bin:${PATH}"                              ❸
+```
+❶ Install the required dependencies.
+❷ Copy the fetch_ratings script and make it executable.
+❸ Ensure the script is on the PATH (so it can be run without having to specify the full path to the script).
+
+```
+COPY requirements.txt /tmp/requirements.txt
+RUN pip install -r /tmp/requirements.txt
+```
+```
+$ docker build -t manning-airflow/movielens-fetch .
+$ docker run --rm manning-airflow/movielens-fetch fetch-ratings --help
+Usage: fetch-ratings [OPTIONS]
+ 
+  CLI script for fetching movie ratings from the movielens API.
+ 
+Options:
+  --start_date [%Y-%m-%d]  Start date for ratings.  [required]
+  --end_date [%Y-%m-%d]    End date for ratings.  [required]
+  --output_path FILE       Output file path.  [required]
+  --host TEXT              Movielens API URL.
+  --user TEXT              Movielens API user.  [required]
+  --password TEXT          Movielens API password.  [required]
+  --batch_size INTEGER     Batch size for retrieving records.
+  --help                   Show this message and exit.
+```
+#### Building a DAG with Docker tasks
+```
+import datetime as dt
+ 
+from airflow import DAG
+from airflow.providers.docker.operators.docker import DockerOperator
+ 
+with DAG(
+   dag_id="01_docker",
+   description="Fetches ratings from the Movielens API using Docker.",
+   start_date=dt.datetime(2019, 1, 1),
+   end_date=dt.datetime(2019, 1, 3),
+   schedule_interval="@daily",
+) as dag:
+   Fetch
+ratings = DockerOperator(
+       task_id="fetch_ratings",
+       image="manning-airflow/movielens-fetch",    ❶
+       command=[
+           "fetch-ratings",                        ❷
+           "--start_date",
+           "{{ds}}",
+           "--end_date",
+           "{{next_ds}}",
+           "--output_path",
+           "/data/ratings/{{ds}}.json",
+           "--user",
+           os.environ["MOVIELENS_USER"],           ❸
+           "--password",
+           os.environ["MOVIELENS_PASSWORD"],
+           "--host",
+           os.environ["MOVIELENS_HOST"],
+       ], 
+       volumes=["/tmp/airflow/data:/data"],        ❹
+       network_mode="airflow",                     ❺
+)
+```
+❶ Tell the DockerOperator to use the movielens-fetch image.
+❷ Run the fetch-ratings script in the container with the required arguments.
+❸ Provide host and authentication details for our API.
+❹ Mount a volume to store data. Note that this host path is on the Docker host, not the Airflow container.
+❺ Make sure the container is attached to the airflow Docker network so that it can reach the API (which is running on the same network).
+
