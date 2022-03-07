@@ -38,5 +38,29 @@ One of the biggest advantages of using (Docker) containers is that they provide 
 #### Running tasks in Docker
 The easiest way to run a task in a container with Airflow is to use the DockerOperator, which is available in the apache-airflow-providers-docker4 provider package. As the name of the operator insinuates, the DockerOperator allows you to run tasks in containers using Docker.
 ```
+rank_movies = DockerOperator(
+       task_id="rank_movies",
+       image="manning-airflow/movielens-ranking",    ❶
+       command=[                                     ❷
+           "rank_movies.py",
+           "--input_path",
+           "/data/ratings/{{ds}}.json",
+           "--output_path",
+           "/data/rankings/{{ds}}.csv",
+       ],
+        volumes=["/tmp/airflow/data:/data"],          ❸
 ```
+❶ Tell the DockerOperator which image to use.
+❷ Specify which command to run in the container.
+❸ Define which volumes to mount inside the container (format: host_path: container_path).
 
+Note that we also provide an extra volumes argument that mounts a data directory into the container so that we can provide input data to the container and also keep the results after the task/container finishes.
+
+First, Airflow tells a worker to execute the task by scheduling it (1). Next, the DockerOperator executes a docker run command on the Worker machine with the appropriate arguments (2). Then, if needed, the Docker daemon fetches the required Docker image from the registry (3). Finally, Docker creates a container running the image (4) and mounts the local volume into the container (5). As soon as the command finishes, the container is terminated and the DockerOperator retrieves the results in the Airflow worker.
+
+![](https://learning.oreilly.com/api/v2/epubs/urn:orm:book:9781617296901/files/OEBPS/Images/10-7.png)
+
+#### Creating container images for tasks
+To be able to run this process within a container, we first need to convert the code we wrote for fetching ratings in chapter 8 into a script that can be easily run inside the container.
+```
+```
