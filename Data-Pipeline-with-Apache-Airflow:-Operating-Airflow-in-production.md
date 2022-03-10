@@ -159,12 +159,213 @@ If not finished,
 The executor type is set in Airflow with AIRFLOW__CORE__EXECUTOR, where the value is one of the following:
 
 SequentialExecutor (default)
-
 LocalExecutor
-
 CeleryExecutor
-
 KubernetesExecutor
 
 You can validate the correct installation of any executor by running a DAG. If any task makes it to the running state, it means it went through the cycle of being scheduled, queued, and running, which means it is picked up by the executor.
+
+#### Setting up the SequentialExecutor
+The default executor in Airflow is the SequentialExecutor (figure 12.5). The task executor part of the scheduler is run in a single subprocess, within which tasks are run one by one, so it’s the slowest method of task execution. However, it is convenient for testing because it requires no configuration.
+
+![](https://learning.oreilly.com/api/v2/epubs/urn:orm:book:9781617296901/files/OEBPS/Images/12-5.png)
+The SequentialExecutor works with a SQLite database. Running airflow db init without any configuration will initialize a SQLite database in your $AIRFLOW_HOME directory, which is a single file named airflow.db. After that, start two processes:
+
+airflow scheduler
+airflow webserver
+
+#### Setting up the LocalExecutor
+Setting up Airflow with the LocalExecutor is not much different from the SequentialExecutor setup (figure 12.6). Its architecture is similar to the SequentialExecutor but with multiple subprocesses, so tasks can be executed in parallel, and thus it performs faster. Each subprocess executes one task, and subprocesses can run in parallel.
+
+![](https://learning.oreilly.com/api/v2/epubs/urn:orm:book:9781617296901/files/OEBPS/Images/12-6.png)
+With the LocalExecutor all components can run on a separate machine. However, subprocesses created by the scheduler all run on one single machine.
+Also, the SequentialExecutor is coupled to a SQLite database, while all other executors can work with more sophisticated databases such as MySQL and PostgreSQL, resulting in better performance.
+
+To configure the LocalExecutor, set AIRFLOW__CORE__EXECUTOR to LocalExecutor. The scheduler can spawn a maximum number of subprocesses configured by AIRFLOW __CORE__PARALLELISM (default 32). Technically, these are not new processes but rather processes forked from the parent (scheduler) process.
+
+There are other ways to limit the number of parallel tasks (e.g., by lowering the default pool size, AIRFLOW__CORE__DAG_CONCURRENCY, or AIRFLOW__CORE__MAX_ACTIVE _RUNS_PER_DAG).
+
+Database-wise, install Airflow with the extra dependencies for the corresponding database system:
+
+MySQL: pip install apache-airflow[mysql]
+PostgreSQL: pip install apache-airflow[postgres]
+
+The LocalExecutor is easy to set up and can get you decent performance. The system is limited by the resources of the scheduler’s machine. Once the LocalExecutor no longer suffices (e.g., in terms of performance or redundancy), the CeleryExecutor and KubernetesExecutor, which we address in sections 12.2.3 and 12.2.4, respectively, are the logical next steps.
+
+#### Setting up the CeleryExecutor
+The CeleryExecutor is built on top of the Celery project. Celery provides a framework for distributing messages to workers via a queuing system
+
+![](https://learning.oreilly.com/api/v2/epubs/urn:orm:book:9781617296901/files/OEBPS/Images/12-7.png)
+both the scheduler and Celery workers require access to both the DAGs and the database. For the database, this is not a problem since you can connect to it with a client. For the DAGs folder, this can be challenging to set up. You make the DAGs available to all machines either via a shared file system or by building a containerized setup where the DAGs are built into an image with Airflow. In the containerized setup, any change to the DAG code will result in a redeployment of the software.
+
+To get started with Celery, first install Airflow with the Celery extra dependencies and configure the executor:
+
+pip install apache-airflow[celery]
+AIRFLOW__CORE__EXECUTOR=CeleryExecutor
+
+The queueing system can be anything that Celery supports, which is Redis, RabbitMQ , and AWS SQS at the time of writing. In Celery, the queue is called broker. Installing a broker is not in the scope of this book, but after installation you must configure Airflow to the broker by setting AIRFLOW__CELERY__BROKER_URL:
+
+Redis: AIRFLOW__CELERY__BROKER_URL=redis://localhost:6379/0
+RabbitMQ: AIRFLOW__CELERY__BROKER_URL=amqp://user:pass@localhost:5672//
+
+Check the documentation for your queueing system for the corresponding URI format. The BROKER_URL allows the scheduler to send messages to the queue. For the Celery workers to communicate with the Airflow metastore, we must also configure AIRFLOW__CELERY__RESULT_BACKEND. In Celery the prefix db+ is used to indicate a database connection:
+
+MySQL: AIRFLOW__CELERY__RESULT_BACKEND=db+mysql://user:pass@localhost/airflow
+PostgreSQL: AIRFLOW__CELERY__RESULT_BACKEND=db+postgresql://user:pass@ localhost/airflow
+
+Ensure the DAGs folder is also accessible on the worker machines on the same path, as configured by AIRFLOW__CORE__DAGS_FOLDER. After this, we should be good to go:
+
+Start Airflow webserver.
+Start Airflow scheduler.
+Start Airflow Celery worker.
+
+To monitor the status of the system, we can set up Flower, a web-based monitoring tool for Celery in which we can inspect (among others) workers, tasks, and the status of the whole Celery system. The Airflow CLI also provides a convenience command to start Flower: airflow celery flower. By default, Flower runs on port 5555. After starting, browse to http:/ /localhost:5555 (figure 12.8).
+
+#### Setting up the KubernetesExecutor
+ Set AIRFLOW__CORE__EXECUTOR= KubernetesExecutor to use it. As the name implies, this executor type is coupled to Kubernetes, which is the most used system for running and managing software in containers. Many companies run their software on Kubernetes, since containers provide an isolated environment that ensures what you develop on your computer runs the same on the production system. Thus, the Airflow community expressed a strong desire to run Airflow on Kubernetes. 
+
+![](https://learning.oreilly.com/api/v2/epubs/urn:orm:book:9781617296901/files/OEBPS/Images/12-10.png)
+ all tasks run in a pod in Kubernetes. While it is not necessary to run the webserver, scheduler, and database in Kubernetes, it is sensible to also run it there when using the KubernetesExecutor.
+
+A pod is created every time a task is executed. When the scheduler decides to run a task, it sends a pod creation request to the Kubernetes API, which then creates a pod running an Airflow container, with the command airflow tasks run ...
+Kubernetes itself monitors the status of the pod.
+
+At the time of writing, an official Airflow Helm chart is available on the master branch of the Airflow project. However, it is not yet available on public Helm repositories at the time of writing. The minimal installation instructions are therefore (assuming a functioning Kubernetes cluster and Helm 3+) as follows.
+```
+$ curl -OL https://github.com/apache/airflow/archive/master.zip      ❶
+$ unzip master.zip
+$ kubectl create namespace airflow                                   ❷
+$ helm dep update ./airflow-master/chart                             ❸
+$ helm install airflow ./airflow-master/chart --namespace airflow    ❹
+ 
+NAME: airflow
+LAST DEPLOYED: Wed Jul 22 20:40:44 2020
+NAMESPACE: airflow
+STATUS: deployed
+REVISION: 1
+TEST SUITE: None
+NOTES:
+Thank you for installing Airflow!
+ 
+Your release is named airflow.
+ 
+➥ You can now access your dashboard(s) by executing the following
+command(s) and visiting the corresponding port at localhost in your browser:
+ 
+Airflow dashboard:
+➥ kubectl port-forward svc/airflow-webserver 8080:8080 --namespace airflow
+```
+❶ Download the Airflow source code containing the Helm chart.
+❷ Create an Airflow namespace in Kubernetes.
+❸ Download specified versions of dependent Helm charts.
+❹ Install the Airflow Helm chart.
+
+One of the trickier parts of setting up the KubernetesExecutor is determining how to distribute DAG files between Airflow processes. There are three methods for this:
+
+Share DAGs between pods with a PersistentVolume.
+Pull the latest DAG code from a repository with a Git-sync init container.
+Build the DAGs into the Docker image.
+
+![](https://learning.oreilly.com/api/v2/epubs/urn:orm:book:9781617296901/files/OEBPS/Images/12-11.png)
+ Without containers, a developer pushes code to a repository, after which the code should be made available to both Airflow processes.
+
+In more practical words, say you have a shared file system such as NFS (network file system) to share files between the Airflow scheduler and worker machines. You develop code on your development machine but cannot copy files directly to the NFS file system because it does not have an interface to the internet. To copy your files onto the NFS, it must be mounted to a machine, and files must be written onto it via an application running on the same machine, such as FTP 
+
+![](https://learning.oreilly.com/api/v2/epubs/urn:orm:book:9781617296901/files/OEBPS/Images/12-12.png)
+Files cannot be written directly to NFS because it provides no internet interface. For sending and receiving files over the internet, we could use FTP to store files on the same machine as the NFS is mounted to.
+a developer or CI/CD system can push Airflow code to the Airflow system via an FTP server, which runs on one of the Airflow machines. Via the FTP server, the NFS volume should be made accessible for the CI/CD system to push DAG files to and make it accessible to all Airflow machines.
+
+This is a common challenge for various reasons, such as security or network limitations. In that case, an often seen solution is to pull the code in from an Airflow machine, via a DAG named “the DAG puller DAG.”
+```
+import datetime
+ 
+from airflow.models import DAG
+from airflow.operators.bash import BashOperator
+ 
+dag = DAG(
+   dag_id="dag_puller",
+   default_args={"depends_on_past": False},           ❶
+   start_date=datetime.datetime(2020, 1, 1),
+   schedule_interval=datetime.timedelta(minutes=5),   ❷
+   catchup=False,                                     ❶
+)
+ 
+fetch_code = BashOperator(
+   task_id="fetch_code",
+   bash_command=(
+       "cd /airflow/dags && "
+       "git reset --hard origin/master"               ❸
+   ),
+   dag=dag,
+)
+```
+❶ Ignore all dependencies; always run tasks.
+❷ Pull the latest code every five minutes.
+❸ Requires Git to be installed and configured
+
+With the DAG puller DAG, the latest code from the master branch is pulled onto the Airflow machine every five minutes (figure 12.13). This obviously imposes a delay between the code on the master branch and the deployment of the code in Airflow, but it’s sometimes the most practical solution.
+
+![](https://learning.oreilly.com/api/v2/epubs/urn:orm:book:9781617296901/files/OEBPS/Images/12-13.png)
+
+SHARE DAGS BETWEEN PODS WITH A PERSISTENTVOLUME
+
+PersistentVolumes are Kubernetes’s abstraction over storage and allow mounting shared volumes to containers without having to know the underlying storage technology, such as NFS, Azure File Storage, or AWS EBS. One of the trickier parts is to set up a CI/CD pipeline where DAG code is pushed to the shared volume, which typically does not provide out-of-the-box functionality for pushing directly to the shared volume. To enable sharing DAGs with a PersistentVolume, set the configuration item AIRFLOW__KUBERNETES__DAGS_VOLUME_CLAIM to the name of the volume (“VolumeClaim” in Kubernetes) on the Airflow pod. DAG code must be copied to the volume, either with a pushing method, as shown in figure 12.12, or a pulling method, as shown in listing 12.5. The solution might depend on your chosen volume type, so refer to the Kubernetes documentation on volumes for more information.
+
+PULL THE LATEST DAG CODE FROM A REPOSITORY WITH A GIT-SYNC INIT CONTAINER
+
+The Airflow configuration holds a list of settings for pulling a Git repository via a sidecar container before running an Airflow task (not complete):
+
+AIRFLOW__KUBERNETES__GIT_REPO = https://mycompany.com/repository/airflow
+AIRFLOW__KUBERNETES__GIT_BRANCH = master
+AIRFLOW__KUBERNETES__GIT_SUBPATH = dags
+AIRFLOW__KUBERNETES__GIT_USER = username
+AIRFLOW__KUBERNETES__GIT_PASSWORD = password
+AIRFLOW__KUBERNETES__GIT_SSH_KEY_SECRET_NAME = airflow-secrets
+AIRFLOW__KUBERNETES__GIT_DAGS_FOLDER_MOUNT_POINT = /opt/airflow/dags
+AIRFLOW__KUBERNETES__GIT_SYNC_CONTAINER_REPOSITORY = k8s.gcr.io/git-sync
+AIRFLOW__KUBERNETES__GIT_SYNC_CONTAINER_TAG = v3.1.2
+AIRFLOW__KUBERNETES__GIT_SYNC_INIT_CONTAINER_NAME = git-sync-clone
+
+While not all details are necessary to fill, setting the GIT_REPO and credentials (USER + PASSWORD, or GIT_SSH_KEY_SECRET_NAME) will enable the Git sync. Airflow will create a sync container that pulls the code from the configured repository before starting a task.
+
+BUILD THE DAGS INTO THE DOCKER IMAGE
+
+Lastly, building the DAG files into the Airflow image is also a popular option for its immutability; any change to DAG files results in the build and deployment of a new Docker image so that you are always certain which version of your code you are running on. To tell the KubernetesExecutor you’ve built DAG files into the image, set AIRFLOW__KUBERNETES__DAGS_IN_IMAGE=True.
+
+The build and deployment process becomes a little different (figure 12.14).
+
+Building an Airflow image together with DAG code provides several benefits:
+
+We are certain which version of the code is currently deployed.
+We can run the same Airflow environment locally as on production.
+Conflicts between new dependencies are found at build time, not at run time.
+
+![](https://learning.oreilly.com/api/v2/epubs/urn:orm:book:9781617296901/files/OEBPS/Images/12-14.png)
+
+If we zoom in on the build, for performance it’s preferable to install Airflow and add your DAG code in two separate steps:
+
+Installation dependencies.
+Add only DAG code.
+
+The reason for this split is that Airflow contains lots of dependencies, which can take in the order of minutes to build. You probably will not change dependencies often during development but will mostly change DAG code. To avoid reinstalling dependencies with every small change, copy your DAG code into the image in a separate step. If your CI/CD system caches Docker layers, this could be in a separate Docker statement, because you can retrieve the base layers quickly. If your CI/CD system does not cache Docker layers, it’s wise to build one base image for Airflow and dependencies and a second image for adding only the DAG code. Let’s illustrate how the latter option works with two Dockerfiles.2 First is the base Dockerfile.
+
+```
+FROM apache/airflow:2.0.0-python3.8     ❶
+ 
+USER root                               ❷
+ 
+RUN apt-get update && \
+    apt-get install -y gcc && \
+    apt-get autoremove -y && \
+    apt-get clean -y && \
+    rm -rf /var/lib/apt/lists/*
+ 
+USER airflow                            ❸
+COPY requirements.txt /opt/airflow/requirements.txt
+RUN pip install --user -r /opt/airflow/requirements.txt && \
+    rm /opt/airflow/requirements.txt
+```
+❶ Base on the official Airflow image
+❷ Default user is a non-root user Airflow, so switch to root for installation.
+❸ Switch back to Airflow after installation.
 
